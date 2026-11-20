@@ -1,0 +1,72 @@
+package io.github.bizcub.multiloader
+
+import org.gradle.api.file.DuplicatesStrategy
+import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.jvm.tasks.Jar
+import org.gradle.kotlin.dsl.getByType
+import org.gradle.kotlin.dsl.named
+import org.gradle.kotlin.dsl.register
+
+internal fun MultiLoader.registerMergedJarTask() {
+    project.tasks.register<Jar>("buildMerged") {
+        configureArchive(this)
+
+        project.rootProject.findProject(":forge")?.let { forge ->
+            val forgeJarJar = forge.tasks.named<Jar>("jarJar")
+            dependsOn(forgeJarJar)
+            from(forgeJarJar.flatMap { it.archiveFile }.map { project.zipTree(it.asFile) }) {
+                include("META-INF/jarjar/**")
+            }
+        }
+
+        addLoaderOutputs(this, "main")
+    }
+}
+
+internal fun MultiLoader.registerExtraJarTasks() {
+    getRootExtraSourceSets().forEach { sourceSetName ->
+        val taskName = "build${sourceSetName.replaceFirstChar { it.uppercase() }}"
+        if (taskName in project.tasks.names) return@forEach
+
+        project.tasks.register<Jar>(taskName) {
+            configureArchive(this, "-$sourceSetName")
+            addLoaderOutputs(this, sourceSetName)
+        }
+    }
+}
+
+private fun MultiLoader.configureArchive(jar: Jar, suffix: String = "") {
+    jar.group = "build"
+    jar.archiveFileName.set("${mod.idDashed}-${mod.version}+${mod.mc}$suffix.jar")
+    jar.destinationDirectory.set(rootDir.resolve("build/libs/${mod.version}"))
+    jar.duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    val forgeMixin = project.rootProject.findProject(":forge")
+        ?.file("src/main/resources")
+        ?.resolve("${mod.idDashed}.forge.mixins.json")
+        ?.takeIf { it.exists() }
+    val mixin = forgeMixin ?: mixinFile.takeIf { it.exists() }
+    if (mixin != null) jar.manifest.attributes["MixinConfigs"] = mixin.name
+}
+
+private fun MultiLoader.addLoaderOutputs(jar: Jar, sourceSetName: String) {
+    val seen = mutableSetOf<String>()
+    loaderProjects.forEach { name ->
+        val sourceSets = project.rootProject.project(":$name").extensions.getByType<SourceSetContainer>()
+        val sourceSet = if (sourceSetName == "main") {
+            sourceSets.getByName("main")
+        } else {
+            sourceSets.findByName(sourceSetName) ?: return@forEach
+        }
+
+        jar.dependsOn(":$name:${sourceSet.classesTaskName}")
+        jar.from(sourceSet.output.classesDirs) {
+            eachFile {
+                if (!seen.add(path)) {
+                    jar.logger.warn("[Multiloader] class collision across loaders: $path (from :$name)")
+                }
+            }
+        }
+        sourceSet.output.resourcesDir?.let { jar.from(it) }
+    }
+}

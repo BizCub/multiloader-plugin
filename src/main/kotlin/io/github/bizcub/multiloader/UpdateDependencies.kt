@@ -6,48 +6,46 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.w3c.dom.Element
 import org.w3c.dom.Node
-import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import javax.xml.parsers.DocumentBuilderFactory
 
 class UpdateDependencies(val project: Project, val ml: MultiLoader) {
     val mod = ml.mod
-    val filePath = project.rootProject.projectDir.resolve("build/multiloader")
-    val file = filePath.resolve("dependencies.json")
+    private val cache = DependencyCache(project) { mod.mc }
+    val file = cache.file
+    val filePath = file.parentFile
     val isUpdateEnabled = ml.prop("multiloader.enableDependenciesUpdate") == "true"
 
     private fun downloadDependency(key: String, useId: Boolean, message: String): String {
         println("[Multiloader] Downloading dependency '$key'$message ...")
 
-        return when (key) {
-            "fabric" -> fabric().also { addToConfig("loader", it) }
-            "forge" -> forge().also { addToConfig("loader", it) }
-            "neoforge" -> neoForge().also { addToConfig("loader", it) }
-            else -> {
-                val version = getLastModrinthVersion(key, useId)
-                if (version != "not_found") {
-                    version.also { addToConfig(key, it) }
-                } else {
-                    val propName = ml.getPropName(key)
-                    val fallback = ml.getProp(key)
-                        ?: throw GradleException(
-                            "[Multiloader] Dependency '$key' not found on Modrinth " +
-                                    "and no fallback property '$propName' is defined"
-                        )
-                    fallback.also { addToConfig(key, it) }
-                }
-            }
+        val version = when (key) {
+            "fabric" -> fabric()
+            "forge" -> forge()
+            "neoforge" -> neoForge()
+            else -> getLastModrinthVersion(key, useId).takeUnless { it == "not_found" }
+                ?: ml.getProp(key)
+                ?: throw GradleException(
+                    "[Multiloader] Dependency '$key' not found on Modrinth " +
+                            "and no fallback property '${ml.getPropName(key)}' is defined"
+                )
         }
+        addToConfig(cacheKey(key), version)
+        return version
     }
 
     fun getDep(key: String, useId: Boolean = false): String {
         if (isUpdateEnabled) {
             return downloadDependency(key, useId, "")
         }
-        val innerKey = if (key == "fabric" || key == "forge" || key == "neoforge") "loader" else key
-        val configValue = getConfigValue(ml.depLoader, innerKey)
+        val configValue = getConfigValue(ml.depLoader, cacheKey(key))
         return configValue ?: downloadDependency(key, useId, ", because it was not found in the config")
+    }
+
+    private fun cacheKey(key: String): String = when (key) {
+        "fabric", "forge", "neoforge" -> "loader"
+        else -> key
     }
 
     companion object {
@@ -55,33 +53,32 @@ class UpdateDependencies(val project: Project, val ml: MultiLoader) {
     }
 
     private fun fetch(url: String): String = urlCache.getOrPut(url) {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 5000
-        conn.readTimeout = 5000
-        conn.setRequestProperty("User-Agent", "BizCub/multiloader-plugin")
-        conn.inputStream.bufferedReader().use { it.readText() }.also { conn.disconnect() }
+        val connection = URI(url).toURL().openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+            connection.setRequestProperty("User-Agent", "BizCub/multiloader-plugin")
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
     }
 
     fun getLastModrinthVersion(id: String, useId: Boolean = false): String {
         val json = JSONArray(fetch("https://api.modrinth.com/v2/project/$id/version"))
 
-        fun checkAppropriateVersions(gameVersion: String): Boolean {
-            if (ml.prop("multiloader.enableAdvancedVersionSearch") == "true") {
-                if (mod.mc.contains("$gameVersion.")) {
-                    return true
-                }
-            }
-            return gameVersion == mod.mc
-        }
+        val advancedSearch = ml.prop("multiloader.enableAdvancedVersionSearch") == "true"
+        val versionKey = if (useId) "id" else "version_number"
+        val loader = ml.depLoader
+        val minecraftVersion = mod.mc
 
-        json.forEachIndexed { i, _ ->
-            val obj = json.getJSONObject(i)
-            obj.getJSONArray("game_versions").forEach { gameVersion ->
-                obj.getJSONArray("loaders").forEach { loader ->
-                    if (checkAppropriateVersions(gameVersion.toString()) && loader == ml.depLoader) {
-                        return if (useId) obj.getString("id") else obj.getString("version_number")
-                    }
-                }
+        for (index in 0 until json.length()) {
+            val version = json.getJSONObject(index)
+            val matchesVersion = version.getJSONArray("game_versions").any { gameVersion ->
+                gameVersion == minecraftVersion || (advancedSearch && minecraftVersion.contains("$gameVersion."))
+            }
+            if (matchesVersion && version.getJSONArray("loaders").any { it == loader }) {
+                return version.getString(versionKey)
             }
         }
         return "not_found"
@@ -89,20 +86,19 @@ class UpdateDependencies(val project: Project, val ml: MultiLoader) {
 
     fun getModrinthLatestVersion(id: String, token: String): Pair<String, String>? {
         return try {
-            val connection = URL("https://api.modrinth.com/v2/project/$id/version").openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
-            if (token.isNotBlank()) connection.setRequestProperty("Authorization", token)
-            connection.setRequestProperty("User-Agent", "BizCub/multiloader-plugin")
+            val url = "https://api.modrinth.com/v2/project/$id/version"
+            val connection = URI(url).toURL().openConnection() as HttpURLConnection
+            val response = try {
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 10_000
+                if (token.isNotBlank()) connection.setRequestProperty("Authorization", token)
+                connection.setRequestProperty("User-Agent", "BizCub/multiloader-plugin")
 
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
+                connection.inputStream.bufferedReader().use { it.readText() }
+            } finally {
                 connection.disconnect()
-                return null
             }
-
-            val response = connection.inputStream.bufferedReader().use { it.readText() }
-            connection.disconnect()
 
             val json = JSONArray(response)
             if (json.isEmpty) return null
@@ -119,12 +115,15 @@ class UpdateDependencies(val project: Project, val ml: MultiLoader) {
     }
 
     fun getPlayerUUIDbyName(name: String): String {
-        val connection = URL("https://api.mojang.com/users/profiles/minecraft/$name").openConnection() as HttpURLConnection
-        connection.requestMethod = "GET"
-        connection.connectTimeout = 5000
-        connection.readTimeout = 5000
-        val response = connection.inputStream.bufferedReader().use { it.readText() }
-        connection.disconnect()
+        val url = "https://api.mojang.com/users/profiles/minecraft/$name"
+        val connection = URI(url).toURL().openConnection() as HttpURLConnection
+        val response = try {
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
 
         val json = JSONObject(response)
         val uuidWithoutDashes = json.getString("id")
@@ -147,16 +146,9 @@ class UpdateDependencies(val project: Project, val ml: MultiLoader) {
     }
 
     fun neoForge(): String {
-        var mc = mod.mc
-        if (!mc.substring(3).contains(".")) mc += ".0"
-
-        val neoForgeVersionsList = getXMLVersionList("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml")
-        neoForgeVersionsList.reversed().forEach { vers ->
-            if (vers.startsWith("$mc.")) {
-                return "$mc.${vers.split(mc).last().substring(1)}"
-            }
-        }
-        return "neoForge"
+        val prefix = neoForgeVersionPrefix(mod.mc)
+        val versions = getXMLVersionList("https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml")
+        return versions.findLast { it.startsWith(prefix) } ?: "neoForge"
     }
 
     fun getXMLVersionList(url: String): List<String> {
@@ -175,124 +167,15 @@ class UpdateDependencies(val project: Project, val ml: MultiLoader) {
         return versions
     }
 
-    fun addToConfig(innerKey: String, value: String) {
-        val outerKey = ml.depLoader
+    fun addToConfig(innerKey: String, value: String) = cache.put(ml.depLoader, innerKey, value)
 
-        val root: JSONObject = if (file.exists() && file.isFile) {
-            try {
-                JSONObject(file.readText())
-            } catch (e: Exception) {
-                throw IOException(e)
-            }
-        } else {
-            JSONObject()
-        }
+    fun getConfigValue(outerKey: String, innerKey: String): String? = cache.get(outerKey, innerKey)
 
-        val outerObj: JSONObject = if (root.has(outerKey)) {
-            root.getJSONObject(outerKey)
-        } else {
-            JSONObject().also { root.put(outerKey, it) }
-        }
-        outerObj.put(innerKey, value)
+    fun removeKeysFromConfig(keys: List<String>) = cache.remove(keys)
 
-        file.writeText(root.toString(4))
-    }
+    fun listKeys(): List<String> = cache.listKeys()
 
-    fun getConfigValue(outerKey: String, innerKey: String): String? {
-        if (!file.exists() || !file.isFile) return null
+    fun clearCache() = cache.clear()
 
-        return try {
-            val root = JSONObject(file.readText())
-            if (!root.has(outerKey)) return null
-
-            val outerObj = root.getJSONObject(outerKey)
-            if (!outerObj.has(innerKey)) return null
-
-            outerObj.getString(innerKey)
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    fun removeKeysFromConfig(keys: List<String>) {
-        if (keys.isEmpty()) {
-            project.logger.lifecycle("[Multiloader] No keys provided, nothing to remove.")
-            return
-        }
-        if (!file.exists() || !file.isFile || file.readText().isEmpty()) {
-            project.logger.lifecycle("[Multiloader] dependencies.json not found or empty, nothing to remove.")
-            return
-        }
-
-        val root = try {
-            JSONObject(file.readText())
-        } catch (e: Exception) {
-            throw IOException(e)
-        }
-
-        val removed = mutableListOf<String>()
-
-        fun matches(pattern: String, loaderKey: String, innerKey: String): Boolean {
-            return pattern == innerKey || pattern == "$loaderKey.$innerKey"
-        }
-
-        for (loaderKey in root.keySet().toList()) {
-            val loaderValue = root.opt(loaderKey)
-            if (loaderValue is JSONObject) {
-                for (innerKey in loaderValue.keySet().toList()) {
-                    if (keys.any { matches(it, loaderKey, innerKey) }) {
-                        val value = loaderValue.opt(innerKey)?.toString().orEmpty()
-                        loaderValue.remove(innerKey)
-                        removed.add("$loaderKey.$innerKey = $value")
-                    }
-                }
-                if (loaderValue.isEmpty) root.remove(loaderKey)
-            }
-        }
-
-        file.writeText(root.toString(4))
-
-        if (removed.isEmpty()) {
-            project.logger.lifecycle("[Multiloader] No matching keys found: ${keys.joinToString(", ")}")
-        } else {
-            project.logger.lifecycle("[Multiloader] Removed keys:\n${removed.joinToString("\n") { "    $it" }}")
-        }
-    }
-
-    fun listKeys(): List<String> {
-        if (!file.exists() || !file.isFile || file.readText().isEmpty()) return emptyList()
-
-        val root = try {
-            JSONObject(file.readText())
-        } catch (e: Exception) {
-            return emptyList()
-        }
-
-        val keys = mutableListOf<String>()
-        for (loaderKey in root.keySet().toList()) {
-            val loaderValue = root.opt(loaderKey)
-            if (loaderValue is JSONObject) {
-                for (innerKey in loaderValue.keySet().toList()) {
-                    val value = loaderValue.opt(innerKey)?.toString().orEmpty()
-                    keys.add("$loaderKey.$innerKey = $value")
-                }
-            }
-        }
-        return keys
-    }
-
-    fun clearCache() {
-        if (!file.exists() || !file.isFile) {
-            project.logger.lifecycle("[Multiloader] Cache file not found, nothing to clear.")
-            return
-        }
-        file.writeText("{}")
-        project.logger.lifecycle("[Multiloader] Cache cleared: ${file.path}")
-    }
-
-    fun createDepFile() {
-        filePath.mkdirs()
-        file.createNewFile()
-        if (isUpdateEnabled || file.readText().isEmpty()) file.writeText("{}")
-    }
+    fun createDepFile() = cache.initialize(isUpdateEnabled)
 }

@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "io.github.bizcub"
-version = "0.10.6"
+version = "0.10.7"
 
 tasks.jar {
     manifest {
@@ -26,10 +26,10 @@ dependencies {
     implementation("me.modmuss50:mod-publish-plugin:2.2.0")
     implementation("dev.kikugie:fletching-table:0.1.0-alpha.23")
 
-    implementation("net.fabricmc:fabric-loom:1.17.20")
+    implementation("net.fabricmc:fabric-loom:1.17.21")
     implementation("net.minecraftforge:forgegradle:7.0.40")
     implementation("net.minecraftforge.jarjar:net.minecraftforge.jarjar.gradle.plugin:0.2.3")
-    implementation("net.neoforged.moddev:net.neoforged.moddev.gradle.plugin:2.0.147")
+    implementation("net.neoforged.moddev:net.neoforged.moddev.gradle.plugin:2.0.148")
 
     implementation("org.json:json:20231013")
     implementation("com.github.javaparser:javaparser-symbol-solver-core:3.28.2")
