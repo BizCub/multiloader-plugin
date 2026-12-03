@@ -1,10 +1,10 @@
 plugins {
     `kotlin-dsl`
-    id("com.gradle.plugin-publish") version "1.3.0"
+    id("com.gradle.plugin-publish") version "2.2.1"
 }
 
 group = "io.github.bizcub"
-version = "0.10.8"
+version = "0.11"
 
 tasks.jar {
     manifest {
@@ -23,18 +23,18 @@ repositories {
 }
 
 dependencies {
-    implementation("me.modmuss50:mod-publish-plugin:2.2.0")
+    implementation("me.modmuss50:mod-publish-plugin:2.2.1")
     implementation("dev.kikugie:fletching-table:0.1.0-alpha.23")
 
-    implementation("net.fabricmc:fabric-loom:1.17.21")
-    implementation("net.minecraftforge:forgegradle:7.0.40")
+    implementation("net.fabricmc:fabric-loom:1.19.7")
+    implementation("net.minecraftforge:forgegradle:7.0.41")
     implementation("net.minecraftforge.jarjar:net.minecraftforge.jarjar.gradle.plugin:0.2.3")
-    implementation("net.neoforged.moddev:net.neoforged.moddev.gradle.plugin:2.0.148")
+    implementation("net.neoforged.moddev:net.neoforged.moddev.gradle.plugin:2.0.149")
 
-    implementation("org.json:json:20231013")
+    implementation("org.json:json:20260814")
     implementation("com.github.javaparser:javaparser-symbol-solver-core:3.28.2")
-    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.15.2")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.15.2")
+    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.23.0")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0")
 }
 
 gradlePlugin {
