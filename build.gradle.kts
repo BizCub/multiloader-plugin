@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "io.github.bizcub"
-version = "0.10.7"
+version = "0.10.8"
 
 tasks.jar {
     manifest {

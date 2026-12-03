@@ -8,6 +8,16 @@ import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.register
 
 internal fun MultiLoader.registerMergedJarTask() {
+    project.tasks.named<Jar>("jar") {
+        onlyIf("the root JAR has content beyond the default manifest") {
+            val generatedManifest = temporaryDir.resolve("MANIFEST.MF")
+            val effectiveManifest = manifest.effectiveManifest
+            effectiveManifest.attributes.keys.any { !it.equals("Manifest-Version", ignoreCase = true) } ||
+                effectiveManifest.sections.isNotEmpty() ||
+                source.any { it != generatedManifest }
+        }
+    }
+
     project.tasks.register<Jar>("buildMerged") {
         configureArchive(this)
 
@@ -40,6 +50,7 @@ private fun MultiLoader.configureArchive(jar: Jar, suffix: String = "") {
     jar.archiveFileName.set("${mod.idDashed}-${mod.version}+${mod.mc}$suffix.jar")
     jar.destinationDirectory.set(rootDir.resolve("build/libs/${mod.version}"))
     jar.duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    jar.from(rootDir.resolve("LICENSE"))
 
     val forgeMixin = project.rootProject.findProject(":forge")
         ?.file("src/main/resources")
