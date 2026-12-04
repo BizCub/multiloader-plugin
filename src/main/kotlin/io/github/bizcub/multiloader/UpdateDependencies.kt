@@ -24,8 +24,7 @@ class UpdateDependencies(val project: Project, val ml: MultiLoader) {
             "fabric" -> fabric()
             "forge" -> forge()
             "neoforge" -> neoForge()
-            else -> getLastModrinthVersion(key, useId).takeUnless { it == "not_found" }
-                ?: ml.getProp(key)
+            else -> findModrinthDependency(key, useId)
                 ?: throw GradleException(
                     "[Multiloader] Dependency '$key' not found on Modrinth " +
                             "and no fallback property '${ml.getPropName(key)}' is defined"
@@ -42,6 +41,24 @@ class UpdateDependencies(val project: Project, val ml: MultiLoader) {
         val configValue = getConfigValue(ml.depLoader, cacheKey(key))
         return configValue ?: downloadDependency(key, useId, ", because it was not found in the config")
     }
+
+    fun getOptionalDep(key: String): String? {
+        val loader = ml.depLoader
+        if (!isUpdateEnabled) getConfigValue(loader, key)?.let { return it }
+
+        val version = findModrinthDependency(key, false)
+        if (version == null) {
+            project.logger.lifecycle(
+                "[Multiloader] Skipping optional dependency '$key': no version for Minecraft ${mod.mc} on $loader."
+            )
+        } else {
+            addToConfig(key, version)
+        }
+        return version
+    }
+
+    private fun findModrinthDependency(key: String, useId: Boolean): String? =
+        getLastModrinthVersion(key, useId).takeUnless { it == "not_found" } ?: ml.getProp(key)
 
     private fun cacheKey(key: String): String = when (key) {
         "fabric", "forge", "neoforge" -> "loader"

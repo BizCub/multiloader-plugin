@@ -279,6 +279,32 @@ open class MultiLoader(internal val project: Project) {
         return dep
     }
 
+    fun addOptionalDependency(
+        modrinthProject: String,
+        repository: String = "",
+        configuration: String = if (isCommon) "compileOnly" else "implementation",
+        vararg configurations: String = arrayOf(),
+        dependency: String = "maven.modrinth:$modrinthProject",
+        excludedModules: List<String> = listOf(),
+        isPublishDepEnabled: Boolean = false,
+        isPublishDepRequired: Boolean = false,
+        publishProjectId: String = modrinthProject
+    ) {
+        if (isCommon && configurations.ifEmpty { arrayOf(configuration) }.all { it == "runtimeOnly" }) return
+
+        val version = updateDependencies.getOptionalDep(modrinthProject) ?: return
+        addDependency(
+            repository = repository,
+            configuration = configuration,
+            configurations = configurations,
+            dependency = "$dependency:$version",
+            excludedModules = excludedModules,
+            isPublishDepEnabled = isPublishDepEnabled,
+            isPublishDepRequired = isPublishDepRequired,
+            publishProjectId = publishProjectId
+        )
+    }
+
     fun isMainCTFileExist(): Boolean = ctMainFile.exists()
 
     internal val commonSourceSets: SourceSetContainer
