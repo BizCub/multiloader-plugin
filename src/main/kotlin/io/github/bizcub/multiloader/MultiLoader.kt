@@ -95,6 +95,7 @@ open class MultiLoader(internal val project: Project) {
     val clientRunFile: File get() = project.rootProject.file("run/client")
     val serverRunFile: File get() = project.rootProject.file("run/server")
     val iconFile: File get() = resourcesDir.resolve("icon.png")
+    internal val iconResourcePath: String get() = "assets/${mod.id}/icon.png"
     val mixinFile: File
         get() {
             val loaderSpecific = loaderResourcesDir.resolve("${mod.idDashed}.${mod.loader}.mixins.json")

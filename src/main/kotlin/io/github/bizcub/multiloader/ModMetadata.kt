@@ -91,8 +91,8 @@ internal fun MultiLoader.mixinConfigRegistration() {
         @Suppress("UNCHECKED_CAST")
         val mods =
             data.getOrPut("mods") { mutableListOf<MutableMap<String, Any>>() } as MutableList<MutableMap<String, Any>>
-        if (iconFile.exists()) mods[0]["logoFile"] = "icon.png"
-        if (iconFile.exists()) mods[0]["iconFile"] = "icon.png"
+        if (iconFile.exists()) mods[0]["logoFile"] = iconResourcePath
+        if (iconFile.exists()) mods[0]["iconFile"] = iconResourcePath
 
         if (hasMixinConfigs) data["mixins"] = listOf(mapOf("config" to mixinFile.name))
 
@@ -117,7 +117,7 @@ internal fun MultiLoader.generateFabricModJson(entrypoints: List<Pair<String, St
     if (hasMixinConfigs) mixinsKey.put(mixinFile.name)
 
     if (isMainCTFileExist()) json.put("accessWidener", "${mod.idDashed}.ct")
-    if (iconFile.exists()) json.put("icon", "icon.png")
+    if (iconFile.exists()) json.put("icon", iconResourcePath)
 
     if (badges.isNotEmpty()) {
         json.put(

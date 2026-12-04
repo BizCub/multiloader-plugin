@@ -143,6 +143,11 @@ private fun MultiLoader.configureTasks() {
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
         val extra = getExtraSourceSets().firstOrNull { it.processResourcesTaskName == name }
         if (name != mainResourcesTask && extra == null) return@configureEach
+        if (name == mainResourcesTask) {
+            val sourceIcon = iconFile
+            val resourcePath = iconResourcePath
+            eachFile { if (path == "icon.png" && file == sourceIcon) path = resourcePath }
+        }
 
         if (isForge && extra != null) {
             from(generatedResourcesDir) { exclude("META-INF/mods.toml") }
@@ -215,7 +220,11 @@ private fun MultiLoader.configureForge() {
 
 private fun MultiLoader.registerCopyCommonResources(configure: Copy.() -> Unit = {}) {
     val copyCommon = project.tasks.register<Copy>("copyCommonResources") {
-        from(resourcesDir)
+        val sourceIcon = iconFile
+        val resourcePath = iconResourcePath
+        from(resourcesDir) {
+            eachFile { if (path == "icon.png" && file == sourceIcon) path = resourcePath }
+        }
         from(generatedResourcesDir)
         into(getSourceSets()["main"].output.resourcesDir!!)
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
