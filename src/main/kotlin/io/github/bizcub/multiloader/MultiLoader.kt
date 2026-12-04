@@ -263,7 +263,7 @@ open class MultiLoader(internal val project: Project) {
         return if (version.isEmpty()) {
             "maven.modrinth:simple-config-lib:${getDep("simple-config-lib")}"
         } else {
-            "io.github.bizcub:simple-config-lib:${version}-${depLoader}+${mod.mc}"
+            "io.github.bizcub:simple-config-lib:${version}+${mod.mc}"
         }
     }
 
@@ -307,6 +307,7 @@ open class MultiLoader(internal val project: Project) {
         project.version = "${mod.version}+${mod.mc}"
 
         registerMergedJarTask()
+        configureLocalMavenPublication()
         registerRootTasks(updateDependencies)
         configureModPublication()
 

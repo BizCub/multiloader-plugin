@@ -81,6 +81,10 @@ internal fun MultiLoader.createRunConfiguration() {
     add("Publish Curseforge", "publishCurseforge", "Publish")
     add("Publish Github", "publishGithub", "Publish")
 
+    if (prop("multiloader.enableLocalMavenRunConfiguration") == "true") {
+        add("Publish to Maven Local", "publishToMavenLocal", "Publish")
+    }
+
     desired.forEach { (name, content) ->
         writeIfChanged(dir.resolve(name), content)
     }
