@@ -6,6 +6,8 @@ import org.gradle.jvm.tasks.Jar
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.named
 import org.gradle.kotlin.dsl.register
+import java.io.File
+import java.nio.file.Files
 
 internal fun MultiLoader.registerMergedJarTask() {
     project.tasks.named<Jar>("jar") {
@@ -61,7 +63,7 @@ private fun MultiLoader.configureArchive(jar: Jar, suffix: String = "") {
 }
 
 private fun MultiLoader.addLoaderOutputs(jar: Jar, sourceSetName: String) {
-    val seen = mutableSetOf<String>()
+    val seen = mutableMapOf<String, File>()
     loaderProjects.forEach { name ->
         val sourceSets = project.rootProject.project(":$name").extensions.getByType<SourceSetContainer>()
         val sourceSet = if (sourceSetName == "main") {
@@ -73,7 +75,9 @@ private fun MultiLoader.addLoaderOutputs(jar: Jar, sourceSetName: String) {
         jar.dependsOn(":$name:${sourceSet.classesTaskName}")
         jar.from(sourceSet.output.classesDirs) {
             eachFile {
-                if (!seen.add(path)) {
+                if (!path.endsWith(".class")) return@eachFile
+                val first = seen.putIfAbsent(path, file)
+                if (first != null && Files.mismatch(first.toPath(), file.toPath()) != -1L) {
                     jar.logger.warn("[Multiloader] class collision across loaders: $path (from :$name)")
                 }
             }
