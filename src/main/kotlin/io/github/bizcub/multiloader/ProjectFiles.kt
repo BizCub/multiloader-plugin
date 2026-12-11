@@ -42,18 +42,14 @@ internal fun MultiLoader.createRunConfiguration() {
     val template = getResource("runConfiguration/main.xml")
     val desired = linkedMapOf<String, String>()
 
-    fun add(name: String, tasks: List<String>, folder: String = "") {
+    fun add(name: String, task: String, folder: String = "") {
         val fileName = name.replace(" ", "")
         val folderAttr = if (folder.isEmpty()) "" else " folderName=\"$folder\""
-        val tasksXml = tasks.joinToString("\n") { "                <option value=\"$it\"/>" }
+        val tasksXml = "                <option value=\"$task\"/>"
         desired["Multiloader_$fileName.xml"] = template
             .replace("%NAME%", name)
             .replace("%TASKS%", tasksXml)
             .replace("%FOLDER%", folderAttr)
-    }
-
-    fun add(name: String, task: String, folder: String = "") {
-        add(name, listOf(task), folder)
     }
 
     val loaders = loaderProjects.filterNot { it == "common" }
@@ -61,10 +57,6 @@ internal fun MultiLoader.createRunConfiguration() {
         val name = if (loader == "neoforge") "NeoForge" else loader.replaceFirstChar { it.uppercase() }
         add("Run $name Client", ":$loader:runClient", "Run")
         add("Run $name Server", ":$loader:runServer", "Run")
-    }
-    if (loaders.isNotEmpty()) {
-        add("Run All Clients", loaders.map { ":$it:runClient" }, "Run")
-        add("Run All Servers", loaders.map { ":$it:runServer" }, "Run")
     }
 
     add("Build", "buildMerged", "Build")
