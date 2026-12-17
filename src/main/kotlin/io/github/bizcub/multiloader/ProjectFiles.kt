@@ -4,10 +4,7 @@ import java.io.File
 
 internal fun MultiLoader.prepareProjectFiles() {
     setCustomProjectIcon()
-    updateOrCreateIssueTemplates()
     updateOrCreateChangelogFile()
-    updateOrCreateGitIgnoreFile()
-    setServerProperties()
 }
 
 internal fun getResource(resource: String): String =
@@ -23,15 +20,6 @@ private fun writeIfChanged(file: File, content: String) {
 private fun MultiLoader.setCustomProjectIcon() {
     if (iconFile.exists()) {
         iconFile.copyTo(project.file(".idea/icon.png"), true)
-    }
-}
-
-private fun MultiLoader.setServerProperties() {
-    serverRunFile.mkdirs()
-    writeIfChanged(serverRunFile.resolve("eula.txt"), "eula=true")
-    val propertiesFile = serverRunFile.resolve("server.properties")
-    if (!propertiesFile.exists()) {
-        propertiesFile.writeText("online-mode=false")
     }
 }
 
@@ -85,18 +73,6 @@ internal fun MultiLoader.createRunConfiguration() {
     }?.forEach(File::delete)
 }
 
-private fun MultiLoader.updateOrCreateIssueTemplates() {
-    val issueTemplatesDir = rootDir.resolve(".github/ISSUE_TEMPLATE")
-    issueTemplatesDir.mkdirs()
-    writeIfChanged(issueTemplatesDir.resolve("bug-report.yml"), getResource("issueTemplate/bug-report.yml"))
-    writeIfChanged(issueTemplatesDir.resolve("new-feature.yml"), getResource("issueTemplate/new-feature.yml"))
-    writeIfChanged(issueTemplatesDir.resolve("config.yml"), getResource("issueTemplate/config.yml"))
-}
-
 private fun MultiLoader.updateOrCreateChangelogFile() {
     rootDir.resolve("CHANGELOG.md").createNewFile()
-}
-
-private fun MultiLoader.updateOrCreateGitIgnoreFile() {
-    writeIfChanged(rootDir.resolve(".gitignore"), getResource("mainFiles/gitignore.txt"))
 }
