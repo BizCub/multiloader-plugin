@@ -4,7 +4,7 @@ import java.io.File
 
 internal fun MultiLoader.prepareProjectFiles() {
     setCustomProjectIcon()
-    updateOrCreateChangelogFile()
+    rootDir.resolve("CHANGELOG.md").createNewFile()
 }
 
 internal fun getResource(resource: String): String =
@@ -30,14 +30,13 @@ internal fun MultiLoader.createRunConfiguration() {
     val template = getResource("runConfiguration/main.xml")
     val desired = linkedMapOf<String, String>()
 
-    fun add(name: String, task: String, folder: String = "") {
+    fun add(name: String, task: String, folder: String) {
         val fileName = name.replace(" ", "")
-        val folderAttr = if (folder.isEmpty()) "" else " folderName=\"$folder\""
         val tasksXml = "                <option value=\"$task\"/>"
         desired["Multiloader_$fileName.xml"] = template
             .replace("%NAME%", name)
             .replace("%TASKS%", tasksXml)
-            .replace("%FOLDER%", folderAttr)
+            .replace("%FOLDER%", " folderName=\"$folder\"")
     }
 
     val loaders = loaderProjects.filterNot { it == "common" }
@@ -71,8 +70,4 @@ internal fun MultiLoader.createRunConfiguration() {
     dir.listFiles { file ->
         file.isFile && file.name.startsWith("Multiloader_") && file.extension == "xml" && file.name !in desired
     }?.forEach(File::delete)
-}
-
-private fun MultiLoader.updateOrCreateChangelogFile() {
-    rootDir.resolve("CHANGELOG.md").createNewFile()
 }

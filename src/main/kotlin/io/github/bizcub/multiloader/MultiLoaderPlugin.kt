@@ -7,6 +7,8 @@ import org.gradle.api.logging.Logging
 import org.gradle.api.plugins.ExtensionAware
 import org.gradle.kotlin.dsl.extra
 
+internal val supportedLoaders = listOf("fabric", "forge", "neoforge")
+
 class MultiLoaderPlugin : Plugin<ExtensionAware> {
     override fun apply(target: ExtensionAware) {
         val version = javaClass.`package`.implementationVersion ?: "unknown"
@@ -17,10 +19,9 @@ class MultiLoaderPlugin : Plugin<ExtensionAware> {
 
                 target.rootProject.name = target.extra["mod.name"] as String
 
-                val supportedLoaders = listOf("fabric", "forge", "neoforge")
                 val selectedLoaders = target.providers.gradleProperty("multiloader.loaders").orNull
                     ?.split(",")?.map { it.trim() } ?: supportedLoaders
-                require(selectedLoaders.isNotEmpty() && selectedLoaders.all { it in supportedLoaders }) {
+                require(selectedLoaders.all { it in supportedLoaders }) {
                     "multiloader.loaders must contain a comma-separated selection of fabric, forge, neoforge"
                 }
                 val loaders = listOf("common") + supportedLoaders.filter { it in selectedLoaders }

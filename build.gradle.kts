@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "io.github.bizcub"
-version = "0.11.5"
+version = "0.12"
 
 tasks.jar {
     manifest {
@@ -32,9 +32,8 @@ dependencies {
     implementation("net.neoforged.moddev:net.neoforged.moddev.gradle.plugin:2.0.149")
 
     implementation("org.json:json:20260814")
-    implementation("com.github.javaparser:javaparser-symbol-solver-core:3.28.2")
+    implementation("com.github.javaparser:javaparser-core:3.28.2")
     implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.23.0")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0")
 }
 
 gradlePlugin {

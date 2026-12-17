@@ -33,12 +33,10 @@ internal fun MultiLoader.configureLoaderProject(replayLoaderBlock: () -> Unit) {
     project.pluginManager.apply("java")
     project.pluginManager.apply("dev.kikugie.fletching-table")
 
-    replayLoaderBlock()
-
     when {
         isCommon || isFabric -> {
             project.pluginManager.apply("fabric-loom")
-            if (isMainCTFileExist())
+            if (ctMainFile.exists())
                 project.extensions.getByType<LoomGradleExtensionAPI>().accessWidenerPath = ctMainFile
         }
         isNeoForge -> project.pluginManager.apply("net.neoforged.moddev")
@@ -92,7 +90,7 @@ internal fun MultiLoader.configureLoaderProject(replayLoaderBlock: () -> Unit) {
 
 private fun MultiLoader.applyDependencies() {
     project.repositories {
-        for (rep in reps) maven(rep.repository)
+        for (rep in reps) maven(rep)
         mavenLocal()
 
         if (isForge) {
@@ -126,9 +124,15 @@ private fun MultiLoader.applyDependencies() {
         }
 
         for (dep in deps) add(dep.configuration, dep.dependency) {
-            for (module in eModules) exclude(module.module)
+            for (module in dep.excludedModules) exclude(module)
         }
     }
+}
+
+private fun MultiLoader.configureIcon(spec: org.gradle.api.file.CopySpec) {
+    val sourceIcon = iconFile
+    val resourcePath = iconResourcePath
+    spec.eachFile { if (path == "icon.png" && file == sourceIcon) path = resourcePath }
 }
 
 private fun MultiLoader.configureTasks() {
@@ -143,11 +147,7 @@ private fun MultiLoader.configureTasks() {
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
         val extra = getExtraSourceSets().firstOrNull { it.processResourcesTaskName == name }
         if (name != mainResourcesTask && extra == null) return@configureEach
-        if (name == mainResourcesTask) {
-            val sourceIcon = iconFile
-            val resourcePath = iconResourcePath
-            eachFile { if (path == "icon.png" && file == sourceIcon) path = resourcePath }
-        }
+        if (name == mainResourcesTask) configureIcon(this)
 
         if (isForge && extra != null) {
             from(generatedResourcesDir) { exclude("META-INF/mods.toml") }
@@ -160,20 +160,14 @@ private fun MultiLoader.configureTasks() {
     }
 
     project.tasks.matching { it.name == "runClient" || it.name == "runServer" }.configureEach {
-        dependsOn(getExtraSourceSets().map { it.classesTaskName })
-        dependsOn(
-            getExtraSourceSets()
-                .mapNotNull { ess ->
-                    commonSourceSets
-                        .findByName(ess.name)?.classesTaskName
-                }
-                .map { ":common:$it" }
-        )
+        val extras = getExtraSourceSets()
+        dependsOn(extras.map { it.classesTaskName })
+        dependsOn(extras.mapNotNull { commonSourceSets.findByName(it.name)?.classesTaskName }.map { ":common:$it" })
     }
 
     project.tasks.withType<JavaExec>().configureEach {
         if (name == "runClient") {
-            if (hasMixinConfigs && isForge) args("--mixin.config=${mixinFile.name}")
+            if (isForge && hasMixinConfigs) args("--mixin.config=${mixinFile.name}")
             args("--username=$playerName", "--uuid=$playerUUID")
         }
         if (name == "runServer") {
@@ -193,7 +187,7 @@ private fun MultiLoader.configureFabric() {
         }
         mods {
             getExtraSourceSets().forEach { ess ->
-                create(extraModIds[ess.name] ?: ess.name) {
+                create(ess.name) {
                     sourceSet(ess)
                     commonSourceSets.findByName(ess.name)?.let { sourceSet(it) }
                 }
@@ -208,7 +202,7 @@ private fun MultiLoader.configureForge() {
     val minecraft = project.extensions.getByType<MinecraftExtensionForProject>()
     minecraft.apply {
         mappings("official", mod.mc)
-        if (isMainCTFileExist()) accessTransformers.from(atBuildFile)
+        if (ctMainFile.exists()) accessTransformers.from(atBuildFile)
     }
 
     val commonMain = commonSourceSets["main"]
@@ -220,11 +214,7 @@ private fun MultiLoader.configureForge() {
 
 private fun MultiLoader.registerCopyCommonResources(configure: Copy.() -> Unit = {}) {
     val copyCommon = project.tasks.register<Copy>("copyCommonResources") {
-        val sourceIcon = iconFile
-        val resourcePath = iconResourcePath
-        from(resourcesDir) {
-            eachFile { if (path == "icon.png" && file == sourceIcon) path = resourcePath }
-        }
+        from(resourcesDir) { configureIcon(this) }
         from(generatedResourcesDir)
         into(getSourceSets()["main"].output.resourcesDir!!)
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -238,14 +228,14 @@ private fun MultiLoader.registerCopyCommonResources(configure: Copy.() -> Unit =
 private fun MultiLoader.configureNeoForge() {
     project.extensions.configure<NeoForgeExtension> {
         version = getDep("neoforge")
-        if (isMainCTFileExist()) accessTransformers.from(atBuildFile)
+        if (ctMainFile.exists()) accessTransformers.from(atBuildFile)
         mods {
             register("main") {
                 sourceSet(getSourceSets().named("main").get())
                 sourceSet(commonSourceSets["main"])
             }
             getExtraSourceSets().forEach { ess ->
-                register(extraModIds[ess.name] ?: ess.name) {
+                register(ess.name) {
                     sourceSet(ess)
                     commonSourceSets.findByName(ess.name)?.let { sourceSet(it) }
                 }

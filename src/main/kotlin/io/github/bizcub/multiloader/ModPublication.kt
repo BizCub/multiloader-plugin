@@ -6,12 +6,8 @@ import org.gradle.kotlin.dsl.*
 import java.io.File
 
 internal fun MultiLoader.addPublishDep(required: Boolean, slug: String) {
-    val root = project.rootProject
-    @Suppress("UNCHECKED_CAST")
-    val seen = root.extra.properties["multiloader.publishDeps"] as? MutableSet<String>
-        ?: mutableSetOf<String>().also { root.extra["multiloader.publishDeps"] = it }
     val requirement = if (required) "requires" else "optional"
-    if (!seen.add("$requirement:$slug:$slug")) return
+    if (!rootLoader.publishDeps.add("$requirement:$slug")) return
 
     publishMods {
         modrinth {
@@ -25,7 +21,7 @@ internal fun MultiLoader.addPublishDep(required: Boolean, slug: String) {
 
 internal fun MultiLoader.registerPublishConflictCheck(updateDependencies: UpdateDependencies) {
     project.gradle.taskGraph.whenReady {
-        if (project.rootProject.extra.has("multiloader.publishCheckDone")) return@whenReady
+        if (publishCheckDone) return@whenReady
 
         val hasPublishTask = allTasks.any { task ->
             task.name == "publishMods" ||
@@ -35,7 +31,7 @@ internal fun MultiLoader.registerPublishConflictCheck(updateDependencies: Update
         }
         if (!hasPublishTask) return@whenReady
 
-        project.rootProject.extra["multiloader.publishCheckDone"] = true
+        publishCheckDone = true
         checkPublishConflict(updateDependencies)
     }
 }
@@ -54,10 +50,11 @@ private fun MultiLoader.checkPublishConflict(updateDependencies: UpdateDependenc
     val (latestVersion, latestChangelog) = latest
 
     val newVersion = project.version.toString()
-    val newChangelog = processChangelog().trim()
+    val newChangelog = rootDir.resolve("CHANGELOG.md").readText().trim()
 
     val versionConflict = latestVersion.trim() == newVersion
-    val changelogConflict = latestChangelog.trim().isNotEmpty() && latestChangelog.trim() == newChangelog
+    val previousChangelog = latestChangelog.trim()
+    val changelogConflict = previousChangelog.isNotEmpty() && previousChangelog == newChangelog
     if (!versionConflict && !changelogConflict) return
 
     val problems = mutableListOf<String>()
@@ -91,16 +88,13 @@ private fun MultiLoader.checkPublishConflict(updateDependencies: UpdateDependenc
 }
 
 internal fun MultiLoader.configureModPublication() {
-    mod.pubStart = mod.mc
-    mod.pubEnd = if (prop("multiloader.lockPublishVersion") == "true") mod.mc else "latest"
-
     project.extensions.configure<ModPublishExtension>("publishMods") {
         fun tokenProvider(token: String) = project.provider {
             File("C:\\Tokens\\$token.txt").readText()
         }
         file.set(project.tasks.named<Jar>("buildMerged").flatMap { it.archiveFile })
         displayName.set("${mod.name} ${mod.version}v ${mod.mc}")
-        changelog.set(project.provider { processChangelog() })
+        changelog.set(project.provider { rootDir.resolve("CHANGELOG.md").readText() })
         version.set(project.version.toString())
         val releaseType = when {
             mod.version.contains("-beta.") -> BETA
@@ -115,16 +109,16 @@ internal fun MultiLoader.configureModPublication() {
             projectId.set(mod.modrinth)
             accessToken.set(tokenProvider("modrinth"))
             minecraftVersionRange {
-                start.set(mod.pubStart)
-                end.set(mod.pubEnd)
+                start.set(mod.mc)
+                end.set("latest")
             }
         }
         curseforge {
             projectId.set(mod.curseforge)
             accessToken.set(tokenProvider("curseforge"))
             minecraftVersionRange {
-                start.set(mod.pubStart)
-                end.set(mod.pubEnd)
+                start.set(mod.mc)
+                end.set("latest")
             }
         }
         github {
@@ -134,25 +128,4 @@ internal fun MultiLoader.configureModPublication() {
             tagName.set("v${project.version}")
         }
     }
-}
-
-
-private fun MultiLoader.processChangelog(): String {
-    val text = rootDir.resolve("CHANGELOG.md").readText()
-
-    val lines = text.trimEnd().lines()
-
-    val lastLine = lines.last().trim()
-
-    val idRegex = Regex("^[A-Za-z0-9_-]{11}$")
-    if (!idRegex.matches(lastLine)) return text
-
-    val videoBlock = """  
-    **▼ Click below to watch the video review on YouTube ▼**  
-  
-    [![preview](https://img.youtube.com/vi/$lastLine/maxresdefault.jpg)](https://www.youtube.com/watch?v=$lastLine)  
-    """.trimIndent()
-
-    val withoutId = lines.dropLast(1).joinToString("\n").trimEnd()
-    return if (withoutId.isEmpty()) videoBlock else "$withoutId\n\n$videoBlock"
 }

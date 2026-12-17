@@ -11,25 +11,15 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 internal class DependencyCache(private val project: Project, private val minecraftVersion: () -> String) {
-    private val rootDir = project.rootProject.projectDir
-    val file: File = rootDir.resolve(".gradle/multiloader/dependencies.json")
-    private val legacyFile = rootDir.resolve("build/multiloader/dependencies.json")
+    private val file = project.rootProject.file(".gradle/multiloader/dependencies.json")
 
     fun initialize(refresh: Boolean) = synchronized(lock) {
-        val exists = file.isFile
-        val hasLegacy = legacyFile.isFile
-        if (exists && !refresh && !hasLegacy) return@synchronized
-
-        val root = if (exists) read(file) else migrateLegacy()
-        if (refresh) root.remove(minecraftVersion())
-        if (!exists || refresh) write(root)
-
-        if (hasLegacy) {
-            try {
-                Files.deleteIfExists(legacyFile.toPath())
-            } catch (e: IOException) {
-                project.logger.warn("[Multiloader] Could not remove legacy dependency cache: ${legacyFile.path}", e)
-            }
+        if (refresh) {
+            val root = read(file)
+            root.remove(minecraftVersion())
+            write(root)
+        } else if (!file.isFile) {
+            write(JSONObject())
         }
     }
 
@@ -89,30 +79,6 @@ internal class DependencyCache(private val project: Project, private val minecra
         write(JSONObject())
         project.logger.lifecycle("[Multiloader] Cache cleared: ${file.path}")
     }
-
-    private fun migrateLegacy(): JSONObject {
-        val root = read(legacyFile)
-        val mc = minecraftVersion()
-        val forge = root.optJSONObject("forge")?.optString("loader").orEmpty()
-        val neoForge = root.optJSONObject("neoforge")?.optString("loader").orEmpty()
-
-        listOf("common", "fabric", "forge", "neoforge").forEach { root.remove(it) }
-        if (hasLoaderVersion(forge, "$mc-")) {
-            migrateLoader(root, mc, "forge", forge)
-        }
-        if (hasLoaderVersion(neoForge, neoForgeVersionPrefix(mc))) {
-            migrateLoader(root, mc, "neoforge", neoForge)
-        }
-        return root
-    }
-
-    private fun migrateLoader(root: JSONObject, version: String, loader: String, value: String) {
-        val data = root.objectAt(version).objectAt(loader)
-        if (!data.has("loader")) data.put("loader", value)
-    }
-
-    private fun hasLoaderVersion(value: String, prefix: String): Boolean =
-        value.startsWith(prefix) && value.getOrNull(prefix.length)?.isDigit() == true
 
     private fun read(source: File): JSONObject {
         if (!source.isFile) return JSONObject()

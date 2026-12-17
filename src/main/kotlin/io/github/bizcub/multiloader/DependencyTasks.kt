@@ -2,8 +2,8 @@ package io.github.bizcub.multiloader
 
 import org.gradle.kotlin.dsl.*
 
-private fun MultiLoader.removeDependencyKeys(updateDependencies: UpdateDependencies) {
-    val availableEntries = updateDependencies.listKeys()
+private fun MultiLoader.removeDependencyKeys(cache: DependencyCache) {
+    val availableEntries = cache.listKeys()
     if (availableEntries.isEmpty()) {
         project.logger.lifecycle("[Multiloader] dependencies.json is empty, nothing to remove.")
         return
@@ -27,19 +27,19 @@ private fun MultiLoader.removeDependencyKeys(updateDependencies: UpdateDependenc
         }
     }
 
-    updateDependencies.removeKeysFromConfig(keys)
+    cache.remove(keys)
 }
 
 
-internal fun MultiLoader.registerRootTasks(updateDependencies: UpdateDependencies) {
+internal fun MultiLoader.registerRootTasks(cache: DependencyCache) {
     project.tasks {
         register("removeDependencyKeys") {
             group = "multiloader"
-            doLast { removeDependencyKeys(updateDependencies) }
+            doLast { removeDependencyKeys(cache) }
         }
         register("clearCache") {
             group = "multiloader"
-            doLast { updateDependencies.clearCache() }
+            doLast { cache.clear() }
         }
     }
 }

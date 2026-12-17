@@ -16,19 +16,21 @@ import java.io.File
 open class MultiLoader(internal val project: Project) {
     interface NeoForgeMutex : BuildService<BuildServiceParameters.None>
 
-    val reps = mutableListOf<Repository>()
-
-    class Repository(val repository: String)
+    val reps = mutableListOf<String>()
 
     val deps = mutableListOf<Dependency>()
 
-    class Dependency(val configuration: String, val dependency: String) {
+    class Dependency(val configuration: String, val dependency: String, val excludedModules: List<String>) {
         val id = dependency.split(":")[1]
     }
 
-    val eModules = mutableListOf<Module>()
-
-    class Module(val module: String)
+    internal val rootLoader: MultiLoader
+        get() = project.rootProject.extensions.getByType<MultiLoader>()
+    private var loaderBlock: (MultiLoader.() -> Unit)? = null
+    private val extraSourceSets = mutableSetOf<String>()
+    internal val urlCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    internal val publishDeps = mutableSetOf<String>()
+    internal var publishCheckDone = false
 
     val mrEnvs by lazy { MREnvs() }
 
@@ -62,26 +64,20 @@ open class MultiLoader(internal val project: Project) {
         val name: String get() = modProp("name")
         val description: String get() = modProp("description")
         val version: String get() = modProp("version")
-        val group: String get() = "io.github.bizcub"
         val modrinth: String get() = modProp("modrinth")
         val curseforge: String get() = modProp("curseforge")
         val github: String get() = modProp("github")
-        var pubStart: String = "not recorded"
-        var pubEnd: String = "not recorded"
     }
-
-    class ClassInfo(val entrypointName: String, val classFilePath: String)
 
     private val updateDependencies = UpdateDependencies(project, this)
     internal val loaderProjects: List<String>
-        get() = listOf("common", "fabric", "forge", "neoforge")
+        get() = (listOf("common") + supportedLoaders)
             .filter { project.rootProject.findProject(":$it") != null }
-    private val entrypoints = mutableListOf(
+    private val entrypoints = listOf(
         "client" to "net.fabricmc.api.ClientModInitializer",
         "main" to "net.fabricmc.api.ModInitializer",
         "modmenu" to "com.terraformersmc.modmenu.api.ModMenuApi"
     )
-    private val badges = mutableListOf<String>()
 
     internal val rootDir: File get() = project.rootProject.projectDir
     internal val resourcesDir: File get() = project.rootProject.project(":common").file("src/main/resources")
@@ -123,14 +119,11 @@ open class MultiLoader(internal val project: Project) {
 
     fun prop(key: String): String? = project.findProperty(key)?.toString()
     fun modProp(key: String) = prop("mod.$key") as String
-    fun getProp(key: String) = prop(propName(key))
-    fun setProp(key: String, value: Any?) = value.also { project.extra[propName(key)] = it }
-    fun getPropName(key: String) = propName(key)
-
-    private fun propName(key: String) = if (prop("${mod.loader}.$key") != null) "${mod.loader}.$key" else key
+    fun getProp(key: String) = prop(getPropName(key))
+    fun getPropName(key: String) = if (prop("${mod.loader}.$key") != null) "${mod.loader}.$key" else key
 
     fun firstInit() {
-        updateDependencies.createDepFile()
+        updateDependencies.cache.initialize(updateDependencies.isUpdateEnabled)
         prepareProjectFiles()
         rootInit()
     }
@@ -142,34 +135,22 @@ open class MultiLoader(internal val project: Project) {
             registerAccessConverter()
             generateModMetadata()
             mixinConfigRegistration()
-            generateFabricModJson(entrypoints, badges)
+            generateFabricModJson(entrypoints)
         }
     }
 
     fun configureLoaders(block: MultiLoader.() -> Unit) {
-        project.rootProject.extra["multiloader.loaderBlock"] = block
+        rootLoader.loaderBlock = block
     }
 
     private fun replayLoaderBlock() {
-        val root = project.rootProject
-        if (!root.extra.has("multiloader.loaderBlock")) return
-        @Suppress("UNCHECKED_CAST")
-        val block = root.extra["multiloader.loaderBlock"] as MultiLoader.() -> Unit
-        this.block()
+        rootLoader.loaderBlock?.invoke(this)
     }
-
-    internal val extraModIds = mutableMapOf<String, String>()
 
     private val extraRunSourceSets = mutableSetOf<String>()
 
-    fun addSourceSet(name: String, modId: String = "") {
-        if (modId.isNotEmpty()) extraModIds[name] = modId
-
-        val root = project.rootProject
-        @Suppress("UNCHECKED_CAST")
-        val set = root.extra.properties["multiloader.extraSourceSets"] as? MutableSet<String>
-            ?: mutableSetOf<String>().also { root.extra["multiloader.extraSourceSets"] = it }
-        set += name
+    fun addSourceSet(name: String) {
+        rootLoader.extraSourceSets += name
 
         val sourceSets = getSourceSets()
         val commonSourceSet = commonSourceSets.findByName(name)
@@ -205,7 +186,7 @@ open class MultiLoader(internal val project: Project) {
 
             project.extensions.getByType<MinecraftExtensionForProject>().runs.configureEach {
                 mods {
-                    register(modId.ifEmpty { name }) {
+                    register(extraSourceSet.name) {
                         source(extraSourceSet)
                     }
                 }
@@ -217,8 +198,6 @@ open class MultiLoader(internal val project: Project) {
         modrinth { environment.set(mrEnv) }
     }
 
-    fun setMREnvironment(mrEnv: String) = setMREnvironment(ModrinthEnvironment.valueOf(mrEnv))
-
     fun setCFEnvironment(cfEnv: String) = publishMods {
         curseforge {
             client.set(cfEnv == cfEnvs.client || cfEnv == cfEnvs.both)
@@ -226,30 +205,28 @@ open class MultiLoader(internal val project: Project) {
         }
     }
 
-    fun addEntrypoint(entrypointName: String, implementedClassName: String) {
-        entrypoints.add(entrypointName to implementedClassName)
-    }
-
-    fun addBadges(vararg newBadges: String) {
-        badges.addAll(newBadges)
-    }
-
     fun addDependency(
         repository: String = "",
         configuration: String = if (isCommon) "compileOnly" else "implementation",
-        vararg configurations: String = arrayOf(),
         dependency: String = "",
         excludedModules: List<String> = listOf(),
         isPublishDepEnabled: Boolean = false,
         isPublishDepRequired: Boolean = false,
-        publishProjectId: String = ""
+        publishProjectId: String = "",
+        modrinthProject: String = ""
     ) {
-        if (repository.isNotEmpty()) {
-            reps.add(Repository("https://$repository"))
+        require(dependency.isEmpty() || modrinthProject.isEmpty()) {
+            "Specify either dependency or modrinthProject"
         }
-        if (dependency.isNotEmpty()) {
-            val dependencyConfigurations = configurations.ifEmpty { arrayOf(configuration) }
-            dependencyConfigurations.forEach { deps.add(Dependency(it, dependency)) }
+        val coordinates = if (modrinthProject.isEmpty()) dependency else {
+            require(modrinthProject.isNotBlank()) { "Modrinth project ID cannot be blank" }
+            "maven.modrinth:$modrinthProject:${getDep(modrinthProject)}"
+        }
+        if (repository.isNotEmpty()) {
+            reps.add("https://$repository")
+        }
+        if (coordinates.isNotEmpty()) {
+            deps.add(Dependency(configuration, coordinates, excludedModules.toList()))
         }
         if (isPublishDepEnabled) {
             addPublishDep(
@@ -257,19 +234,15 @@ open class MultiLoader(internal val project: Project) {
                 publishProjectId.ifEmpty { deps.last().id }
             )
         }
-        excludedModules.forEach { module -> eModules.add(Module(module)) }
     }
 
-    fun getSimpleConfigLibDep(version: String = ""): String {
-        return if (version.isEmpty()) {
-            "maven.modrinth:simple-config-lib:${getDep("simple-config-lib")}"
-        } else {
-            "io.github.bizcub:simple-config-lib:${version}+${mod.mc}"
-        }
+    fun getSimpleConfigLibDep(version: String): String {
+        require(version.isNotBlank()) { "Simple Config Lib version is required" }
+        return "io.github.bizcub:simple-config-lib:${version}+${mod.mc}"
     }
 
-    fun getDep(key: String, useId: Boolean = false): String {
-        val dep = updateDependencies.getDep(key, useId)
+    fun getDep(key: String): String {
+        val dep = updateDependencies.getDep(key)
 
         if (key == "fabric" && isFabric) {
             project.configurations.matching { it.name.endsWith("implementation", true) }.configureEach {
@@ -282,20 +255,16 @@ open class MultiLoader(internal val project: Project) {
 
     fun addOptionalDependency(
         modrinthProject: String,
-        configuration: String = "runtimeOnly",
-        vararg configurations: String
+        configuration: String = "runtimeOnly"
     ) {
-        if (isCommon && configurations.ifEmpty { arrayOf(configuration) }.all { it == "runtimeOnly" }) return
+        if (isCommon && configuration == "runtimeOnly") return
 
         val version = updateDependencies.getOptionalDep(modrinthProject) ?: return
         addDependency(
             configuration = configuration,
-            configurations = configurations,
             dependency = "maven.modrinth:$modrinthProject:$version"
         )
     }
-
-    fun isMainCTFileExist(): Boolean = ctMainFile.exists()
 
     internal val commonSourceSets: SourceSetContainer
         get() = project.rootProject.project(":common").extensions.getByType<SourceSetContainer>()
@@ -306,17 +275,13 @@ open class MultiLoader(internal val project: Project) {
     internal fun getExtraSourceSets(): List<SourceSet> =
         getSourceSets().filter { it.name != "main" && it.name != "test" }
 
-    internal fun getRootExtraSourceSets(): Set<String> {
-        @Suppress("UNCHECKED_CAST")
-        return project.rootProject.extra.properties["multiloader.extraSourceSets"] as? Set<String> ?: emptySet()
-    }
+    internal fun getRootExtraSourceSets(): Set<String> = rootLoader.extraSourceSets
 
     internal fun publishMods(block: ModPublishExtension.() -> Unit) {
         project.rootProject.extensions.configure("publishMods", block)
     }
 
     private fun rootInit() {
-        project.pluginManager.apply("base")
         project.pluginManager.apply("me.modmuss50.mod-publish-plugin")
         project.pluginManager.apply("java")
 
@@ -324,7 +289,7 @@ open class MultiLoader(internal val project: Project) {
 
         registerMergedJarTask()
         configureLocalMavenPublication()
-        registerRootTasks(updateDependencies)
+        registerRootTasks(updateDependencies.cache)
         configureModPublication()
 
         registerPublishConflictCheck(updateDependencies)
