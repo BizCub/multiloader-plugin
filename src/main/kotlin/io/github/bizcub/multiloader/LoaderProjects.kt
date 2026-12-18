@@ -88,7 +88,18 @@ internal fun MultiLoader.configureLoaderProject(replayLoaderBlock: () -> Unit) {
     }
 }
 
+private fun needsFabricApi(isFabric: Boolean, deps: List<MultiLoader.Dependency>): Boolean =
+    isFabric && deps.any { it.id == "simple-config-lib" && it.configuration != "compileOnly" } &&
+        deps.none { it.id == "fabric-api" || it.dependency.startsWith("maven.modrinth:P7dR8mSH:") }
+
 private fun MultiLoader.applyDependencies() {
+    if (needsFabricApi(isFabric, deps)) {
+        addDependency(
+            configuration = "runtimeOnly",
+            dependency = getFabricApiDep()
+        )
+    }
+
     project.repositories {
         for (rep in reps) maven(rep)
         mavenLocal()

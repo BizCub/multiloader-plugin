@@ -1,13 +1,15 @@
 package io.github.bizcub.multiloader
 
-import com.fasterxml.jackson.dataformat.toml.TomlMapper
+import com.fasterxml.jackson.core.util.DefaultIndenter
+import com.fasterxml.jackson.core.util.DefaultPrettyPrinter
+import com.fasterxml.jackson.core.util.Separators
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.github.javaparser.ParserConfiguration
 import com.github.javaparser.StaticJavaParser
 import com.github.javaparser.ast.body.ClassOrInterfaceDeclaration
 import dev.kikugie.fletching_table.extension.FletchingTableExtension
 import org.gradle.api.tasks.SourceSetContainer
-import org.json.JSONArray
-import org.json.JSONObject
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.the
 
@@ -77,22 +79,24 @@ internal fun MultiLoader.mixinConfigRegistration() {
     }
     if (!tomlFile.exists()) return
 
-    val mapper = TomlMapper()
+    val icon = iconResourcePath.takeIf { iconFile.exists() }
+    val mixin = mixinFile.name.takeIf { hasMixinConfigs }
+    if (icon != null || mixin != null) tomlFile.writeText(formatModToml(tomlFile.readText(), icon, mixin))
+}
 
-    @Suppress("UNCHECKED_CAST")
-    val data = mapper.readValue(tomlFile, MutableMap::class.java) as MutableMap<String, Any>
-
-    @Suppress("UNCHECKED_CAST")
-    val mods =
-        data.getOrPut("mods") { mutableListOf<MutableMap<String, Any>>() } as MutableList<MutableMap<String, Any>>
-    if (iconFile.exists()) {
-        mods[0]["logoFile"] = iconResourcePath
-        mods[0]["iconFile"] = iconResourcePath
+private fun formatModToml(template: String, icon: String?, mixin: String?): String {
+    val newline = if ("\r\n" in template) "\r\n" else "\n"
+    val result = StringBuilder(template)
+    if (icon != null) {
+        val authors = template.lastIndexOf(newline + "authors = ")
+        val position = if (authors >= 0) authors else template.trimEnd().length
+        result.insert(position, "${newline}logoFile = \"$icon\"${newline}iconFile = \"$icon\"")
     }
-
-    if (hasMixinConfigs) data["mixins"] = listOf(mapOf("config" to mixinFile.name))
-
-    mapper.writeValue(tomlFile, data)
+    if (mixin != null) {
+        if (!result.endsWith(newline)) result.append(newline)
+        result.append("${newline}[[mixins]]${newline}config = \"$mixin\"$newline")
+    }
+    return result.toString()
 }
 
 internal fun MultiLoader.generateFabricModJson(entrypoints: List<Pair<String, String>>) {
@@ -101,22 +105,46 @@ internal fun MultiLoader.generateFabricModJson(entrypoints: List<Pair<String, St
 
     val classes = analyzeJavaSources(entrypoints)
 
-    val json = JSONObject(jsonFile.readText())
+    val template = jsonFile.readText()
+    val mapper = ObjectMapper()
+    val json = mapper.readTree(template) as ObjectNode
 
-    val entrypointsKey = JSONObject()
-    json.put("entrypoints", entrypointsKey)
+    val entrypointsKey = json.putObject("entrypoints")
     classes.forEach { (entrypoint, className) ->
-        entrypointsKey.append(entrypoint, className)
+        entrypointsKey.withArrayProperty(entrypoint).add(className)
     }
 
-    val mixinsKey = JSONArray()
-    json.put("mixins", mixinsKey)
-    if (hasMixinConfigs) mixinsKey.put(mixinFile.name)
+    val mixinsKey = json.putArray("mixins")
+    if (hasMixinConfigs) mixinsKey.add(mixinFile.name)
 
     if (ctMainFile.exists()) json.put("accessWidener", "${mod.idDashed}.ct")
-    if (iconFile.exists()) json.put("icon", iconResourcePath)
+    val metadata = if (iconFile.exists()) json.withIcon(iconResourcePath) else json
 
-    jsonFile.writeText(json.toString(4))
+    jsonFile.writeText(formatFabricMetadata(mapper, metadata, template))
+}
+
+private fun ObjectNode.withIcon(path: String): ObjectNode {
+    val result = objectNode()
+    for ((key, value) in properties()) {
+        if (key == "icon") continue
+        result.replace(key, value)
+        if (key == "description") result.put("icon", path)
+    }
+    if (!result.has("icon")) result.put("icon", path)
+    return result
+}
+
+private fun formatFabricMetadata(mapper: ObjectMapper, json: ObjectNode, template: String): String {
+    val newline = if ("\r\n" in template) "\r\n" else "\n"
+    val indent = DefaultIndenter("    ", newline)
+    val separators = Separators.createDefaultInstance()
+        .withObjectFieldValueSpacing(Separators.Spacing.AFTER)
+        .withObjectEmptySeparator("")
+        .withArrayEmptySeparator("")
+    val printer = DefaultPrettyPrinter(separators)
+        .withObjectIndenter(indent)
+        .withArrayIndenter(indent)
+    return mapper.writer(printer).writeValueAsString(json) + if (template.endsWith('\n')) newline else ""
 }
 
 private fun MultiLoader.analyzeJavaSources(entrypoints: List<Pair<String, String>>): List<Pair<String, String>> {

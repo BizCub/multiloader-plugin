@@ -223,8 +223,11 @@ open class MultiLoader(internal val project: Project) {
             require(modrinthProject.isNotBlank()) { "Modrinth project ID cannot be blank" }
             "maven.modrinth:$modrinthProject:${getDep(modrinthProject)}"
         }
-        if (repository.isNotEmpty()) {
-            reps.add("https://$repository")
+        val resolvedRepository = repository.ifEmpty {
+            if (coordinates.startsWith("com.terraformersmc:modmenu:")) "maven.terraformersmc.com/releases" else ""
+        }
+        if (resolvedRepository.isNotEmpty()) {
+            reps.add("https://$resolvedRepository")
         }
         if (coordinates.isNotEmpty()) {
             deps.add(Dependency(configuration, coordinates, excludedModules.toList()))
@@ -236,6 +239,12 @@ open class MultiLoader(internal val project: Project) {
             )
         }
     }
+
+    fun getFabricApiDep(version: String = getDep("fabric-api")): String =
+        "net.fabricmc.fabric-api:fabric-api:$version"
+
+    fun getModMenuDep(version: String = getDep("modmenu")): String =
+        "com.terraformersmc:modmenu:$version"
 
     fun getSimpleConfigLibDep(): String {
         val repository = System.getProperty("maven.repo.local")
