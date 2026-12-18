@@ -12,6 +12,7 @@ import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.kotlin.dsl.*
 import java.io.File
+import java.lang.module.ModuleDescriptor.Version
 
 open class MultiLoader(internal val project: Project) {
     interface NeoForgeMutex : BuildService<BuildServiceParameters.None>
@@ -234,6 +235,21 @@ open class MultiLoader(internal val project: Project) {
                 publishProjectId.ifEmpty { deps.last().id }
             )
         }
+    }
+
+    fun getSimpleConfigLibDep(): String {
+        val repository = System.getProperty("maven.repo.local")
+            ?: File(System.getProperty("user.home"), ".m2/repository").path
+        val directory = File(repository, "io/github/bizcub/simple-config-lib")
+        val suffix = "+${mod.mc}"
+        val numericVersion = Regex("""\d+(?:\.\d+)*""")
+        val version = directory.listFiles().orEmpty().asSequence()
+            .filter { it.name.endsWith(suffix) && it.resolve("simple-config-lib-${it.name}.jar").isFile }
+            .map { it.name.removeSuffix(suffix) }
+            .filter { numericVersion.matches(it) }
+            .maxByOrNull(Version::parse)
+            ?: error("No Simple Config Lib for Minecraft ${mod.mc} found in $directory")
+        return getSimpleConfigLibDep(version)
     }
 
     fun getSimpleConfigLibDep(version: String): String {
