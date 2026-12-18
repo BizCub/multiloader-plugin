@@ -116,7 +116,7 @@ open class MultiLoader(internal val project: Project) {
     val depLoader: String get() = if (isCommon) "fabric" else mod.loader
 
     val playerName: String get() = "BizarreCube"
-    val playerUUID: String get() = updateDependencies.getPlayerUUIDbyName(playerName)
+    val playerUUID: String get() = "686194b7-329b-43e3-9ce4-f8fe0dab43e0"
 
     fun prop(key: String): String? = project.findProperty(key)?.toString()
     fun modProp(key: String) = prop("mod.$key") as String

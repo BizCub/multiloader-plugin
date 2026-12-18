@@ -113,15 +113,6 @@ internal class UpdateDependencies(private val project: Project, private val ml: 
         }
     }
 
-    fun getPlayerUUIDbyName(name: String): String {
-        val url = "https://api.mojang.com/users/profiles/minecraft/$name"
-        val json = JSONObject(request(url))
-        val uuidWithoutDashes = json.getString("id")
-        val formatted = uuidWithoutDashes.replace(Regex("(\\w{8})(\\w{4})(\\w{4})(\\w{4})(\\w{12})"), "$1-$2-$3-$4-$5")
-
-        return formatted
-    }
-
     private fun fabric(): String {
         val fabricVersionsList = getXMLVersionList("https://maven.fabricmc.net/net/fabricmc/fabric-loader/maven-metadata.xml")
         return fabricVersionsList.lastOrNull() ?: throw GradleException("No Fabric Loader versions found")
