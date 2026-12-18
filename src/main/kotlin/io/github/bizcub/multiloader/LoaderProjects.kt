@@ -168,7 +168,7 @@ private fun MultiLoader.configureTasks() {
     project.tasks.withType<JavaExec>().configureEach {
         if (name == "runClient") {
             if (isForge && hasMixinConfigs) args("--mixin.config=${mixinFile.name}")
-            args("--username=$playerName", "--uuid=$playerUUID")
+            args("--username=$playerName", "--uuid=$playerUUID", "--offlineDeveloperMode")
         }
         if (name == "runServer") {
             standardInput = System.`in`
