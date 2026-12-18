@@ -4,6 +4,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import javax.xml.parsers.DocumentBuilderFactory
@@ -42,7 +43,12 @@ internal class UpdateDependencies(private val project: Project, private val ml: 
         val loader = ml.depLoader
         if (!isUpdateEnabled) cache.get(loader, key)?.let { return it }
 
-        val version = findModrinthDependency(key)
+        val version = try {
+            findModrinthDependency(key)
+        } catch (e: IOException) {
+            project.logger.warn("[Multiloader] Skipping optional dependency '$key' on $loader: ${e.message}")
+            return null
+        }
         if (version == null) {
             project.logger.lifecycle(
                 "[Multiloader] Skipping optional dependency '$key': no version for Minecraft ${mod.mc} on $loader."
